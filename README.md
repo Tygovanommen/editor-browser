@@ -60,6 +60,9 @@ still there after a restart.
   title, description), plus what is missing or too long, e.g. no `og:image`, a relative image URL, a too-small
   image.
 - **New windows become tabs:** links with `target="_blank"` and `window.open()` open as a new editor tab.
+- **Downloads you can see:** as in a browser, a download opens a Downloads panel under the tab's toolbar, with its
+  progress and *Cancel*, then *Open* / *Reveal in Finder*. The toolbar's Downloads button shows the progress and
+  opens the panel again later. Files go to your Downloads folder.
 - **Page source:** right-click the page › *View Page Source* opens the HTML in a new tab (`view-source:` addresses
   work in the address bar too).
 - **Remembers:** tabs come back after a restart on the page you left them, with their zoom, device width and color

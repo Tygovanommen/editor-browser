@@ -121,6 +121,15 @@ cat > "$ROOT/site/hmr.html" <<'EOF'
 <!doctype html>
 <html><head><title>EB HMR</title><script type="module" src="/@vite/client"></script></head><body><h1>HMR</h1></body></html>
 EOF
+# downloads and the caret: a text field, a download link and a slow download (server.py /download/<ms>)
+cat > "$ROOT/site/form.html" <<'EOF'
+<!doctype html>
+<html><head><title>EB Form</title></head><body><h1>Form</h1>
+<input id="q" style="font-size:20px" placeholder="type here">
+<p><a id="dl" href="/doc.pdf" download="report.pdf">Download report</a></p>
+<p><a id="slow" href="/download/6000">Slow download</a></p>
+</body></html>
+EOF
 # share preview: Open Graph / Twitter tags; the image is the 1x1 favicon (so the popover says it is too small)
 cat > "$ROOT/site/share.html" <<EOF
 <!doctype html>

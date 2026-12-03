@@ -459,6 +459,51 @@ c open "$SITE/pdf" >/dev/null
 until_has 15 "address $SITE/pdf" c state
 contains "a PDF at a URL without .pdf (Content-Type): the viewer too" "pdf true" c state
 
+section "10h Downloads, the caret, toolbar alignment"
+# Chromium saves downloads itself (the user's Downloads folder): the tests send them to the sandbox instead
+DL="$ROOT/downloads"
+rm -rf "$DL" && mkdir -p "$DL"
+c open "$SITE/form.html" >/dev/null
+until_has 15 "* browser 'EB Form'" c tabs
+sleep 1
+c cdp Browser.setDownloadBehavior "{\"behavior\":\"allow\",\"downloadPath\":\"$DL\",\"eventsEnabled\":true}" >/dev/null
+xy=$(centre dl)
+c js "document.title='EB Form'" >/dev/null
+c click $xy >/dev/null
+contains "a download opens the tab's Downloads panel: saved, with Open / Reveal" "report.pdf | 1.1 KB [Open] [Reveal" c downloads
+[ -f "$DL/report.pdf" ] && pass "… and the file is there" || fail "… and the file is there" "$(ls "$DL")"
+contains "… the toolbar has a Downloads button" "button 'Downloads'" c buttons
+out=$(c notifications)
+[[ "$out" != *"report.pdf"* ]] && pass "… no balloon (the tab shows it)" || fail "… no balloon" "$(echo "$out" | grep report)"
+xy=$(centre slow)
+c js "document.title='EB Form'" >/dev/null
+c click $xy >/dev/null
+contains "a slow download shows its progress in the panel" "eb-slow.bin | " c downloads
+contains "… with Cancel" "KB of 1.0 MB [Cancel]" c downloads
+c downloads cancel >/dev/null
+contains "… whose Cancel stops it" "eb-slow.bin | Cancelled" c downloads
+sleep 7
+[ ! -f "$DL/eb-slow.bin" ] && pass "… no file" || fail "… no file" "$(ls "$DL" | tr '\n' ' ')"
+c downloads close >/dev/null
+# Chromium drops the page's focus on a navigation; a click in a text field must give it back (else: no caret)
+c js "location.href='http://localhost:$PORT/form.html'" >/dev/null
+until_has 15 "cef http://localhost:$PORT/form.html" c state
+sleep 1
+xy=$(centre q)
+c click $xy >/dev/null
+sleep 0.5
+c js "document.title='focus '+(document.activeElement&&document.activeElement.id)+' '+document.hasFocus()" >/dev/null
+contains "a click in a text field after a navigation focuses the page (caret shows)" "* browser 'focus q true'" c tabs
+c open "$SITE/error.html" >/dev/null
+until_has 15 "* browser 'EB Errors'" c tabs
+until_has 10 "label '2'" c centres
+out=$(c centres)
+mid=$(echo "$out" | sed -n 's/^address \([0-9]*\)$/\1/p')
+off=$(echo "$out" | awk -v m="$mid" '{ d = $NF - m; if (d > 1 || d < -1) print }')
+[[ -n "$mid" && -z "$off" && "$out" == *"label '2'"* ]] \
+  && pass "toolbar icons and the console badge sit on the address bar's centre line" \
+  || fail "toolbar icons on the address bar's centre line" "$(echo "$out" | tr '\n' ' ')"
+
 section "11 Restart"
 before=$(c tabs | grep -c "browser '")
 c layout find=toolbar >/dev/null

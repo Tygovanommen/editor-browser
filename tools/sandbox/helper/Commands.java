@@ -29,6 +29,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import javax.imageio.ImageIO;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JRootPane;
@@ -612,6 +613,71 @@ public final class Commands {
         if (hit == null) throw new IllegalArgumentException("no browser tab '" + arg + "'");
         fem.openFile(hit, true);
         out.append("selected '").append(arg).append('\'');
+      }
+      // notifications: group | title | content [actions] of the project's notifications
+      case "notifications" -> {
+        for (com.intellij.notification.Notification n : com.intellij.notification.NotificationsManager
+            .getNotificationsManager().getNotificationsOfType(com.intellij.notification.Notification.class, project())) {
+          out.append(n.getGroupId()).append(" | ").append(n.getTitle()).append(" | ").append(n.getContent());
+          for (AnAction a : n.getActions()) out.append(" [").append(a.getTemplateText()).append(']');
+          out.append('\n');
+        }
+      }
+      // downloads [cancel | close | shot <file>]: the selected tab's Downloads panel, one row per line
+      // ("name | status [links]"), or "no panel"; cancel clicks the first row's Cancel; shot paints the panel
+      case "downloads" -> {
+        com.intellij.openapi.ui.popup.JBPopup popup =
+            field(selectedBrowser(), "downloadsPopup", com.intellij.openapi.ui.popup.JBPopup.class);
+        if (popup == null || popup.isDisposed() || !popup.isVisible()) {
+          out.append("no panel");
+        } else if (arg.equals("close")) {
+          popup.cancel();
+          out.append("closed");
+        } else if (arg.startsWith("shot ")) {
+          JComponent content = popup.getContent();
+          BufferedImage img = new BufferedImage(content.getWidth() * 2, content.getHeight() * 2, BufferedImage.TYPE_INT_ARGB);
+          Graphics2D g = img.createGraphics();
+          g.scale(2, 2);
+          content.paint(g);
+          g.dispose();
+          ImageIO.write(img, "png", new File(arg.substring(5)));
+          out.append("wrote ").append(arg.substring(5));
+        } else {
+          Object panel = null;
+          for (Component c : all(popup.getContent())) if (c.getClass().getSimpleName().equals("DownloadsPanel")) panel = c;
+          if (popup.getContent().getClass().getSimpleName().equals("DownloadsPanel")) panel = popup.getContent();
+          if (panel == null) throw new IllegalStateException("no DownloadsPanel in the popup");
+          boolean clickCancel = arg.equals("cancel");
+          for (Object row : field(panel, "shown", List.class)) {
+            String text = field(row, "name", JBLabel.class).getText() + " | " + field(row, "status", JBLabel.class).getText();
+            for (String link : List.of("cancel", "open", "reveal")) {
+              com.intellij.ui.components.ActionLink l = field(row, link, com.intellij.ui.components.ActionLink.class);
+              if (l.isVisible()) {
+                if (clickCancel && link.equals("cancel")) {
+                  l.doClick();
+                  clickCancel = false;
+                  text += " (clicked Cancel)";
+                }
+                text += " [" + l.getText() + "]";
+              }
+            }
+            out.append(text).append('\n');
+          }
+        }
+      }
+      // centres: the vertical centre (in toolbar pixels) of the address field and each item shown on the toolbar
+      case "centres" -> {
+        JComponent bar = field(selectedBrowser(), "toolbarBar", JComponent.class);
+        for (Component c : all(bar)) {
+          if (!c.isShowing() || c.getHeight() == 0) continue;
+          String name;
+          if (c instanceof com.intellij.openapi.actionSystem.impl.ActionButton ab) name = "button '" + ab.getPresentation().getText() + "'";
+          else if (c instanceof JBTextField) name = "address";
+          else if (c instanceof JBLabel l && (l.getIcon() != null || !l.getText().isEmpty())) name = "label '" + l.getText() + "'";
+          else continue;
+          java.awt.Rectangle r = SwingUtilities.convertRectangle(c.getParent(), c.getBounds(), bar);
+          out.append(name).append(' ').append(r.y + r.height / 2).append('\n');
+        }
       }
       case "closefiles" -> {
         FileEditorManager fem = FileEditorManager.getInstance(project());

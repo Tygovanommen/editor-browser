@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>nl.netonic.editor-browser</id>
   <name>Editor Browser</name>
-  <version>0.7.0</version>
+  <version>0.8.0</version>
   <vendor url="https://netonic.nl">Netonic</vendor>
   <idea-version since-build="262"/>
 
@@ -46,6 +46,17 @@
   ]]></description>
 
   <change-notes><![CDATA[
+    <p>0.8.0</p>
+    <ul>
+      <li>Downloads are visible: as in a browser, a download opens a Downloads panel under the tab's toolbar with
+          its progress and <i>Cancel</i>, then <i>Open</i> / <i>Reveal in Finder</i>. A Downloads button in the
+          toolbar shows the progress and opens the panel again later; a balloon only when the tab isn't showing.
+          Files still go to your Downloads folder.</li>
+      <li>Fix: a text field clicked after navigating to another page showed no text cursor (caret) on macOS /
+          Linux.</li>
+      <li>Fix: the toolbar's icons and badges (console errors, HTTP status) sat above the address bar's centre
+          line.</li>
+    </ul>
     <p>0.7.0</p>
     <ul>
       <li>PDF files open in a browser tab: double-click a PDF in the project (or open it any other way) and it shows
@@ -167,6 +178,7 @@
     <fileIconProvider implementation="nl.netonic.browser.BrowserFaviconProvider"/>
     <applicationConfigurable parentId="tools" id="nl.netonic.browser.BrowserConfigurable" displayName="Editor Browser"
                               instance="nl.netonic.browser.BrowserConfigurable"/>
+    <notificationGroup id="Editor Browser Downloads" displayType="BALLOON"/>
   </extensions>
 
   <applicationListeners>

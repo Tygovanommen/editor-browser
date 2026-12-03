@@ -5,6 +5,7 @@ import com.intellij.ide.BrowserUtil;
 import com.intellij.openapi.actionSystem.ActionManager;
 import com.intellij.openapi.actionSystem.ActionToolbar;
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
+import com.intellij.openapi.actionSystem.AnActionHolder;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CustomShortcutSet;
 import com.intellij.openapi.actionSystem.DefaultActionGroup;
@@ -44,7 +45,10 @@ import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.FlowLayout;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GridBagLayout;
 import java.awt.Point;
+import java.awt.RenderingHints;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyAdapter;
@@ -68,6 +72,7 @@ import javax.swing.event.DocumentEvent;
 import nl.netonic.browser.core.ColorScheme;
 import nl.netonic.browser.core.ConsoleLog;
 import nl.netonic.browser.core.DeviceWidths;
+import nl.netonic.browser.core.DownloadEvents;
 import nl.netonic.browser.core.Js;
 import nl.netonic.browser.core.LiveReload;
 import nl.netonic.browser.core.LoadErrors;
@@ -165,6 +170,12 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
   /** The toolbar, whose bottom edge shows the progress line ({@link #paintProgress}). */
   private @Nullable JComponent toolbarBar;
   private final ConsoleLog console = new ConsoleLog();
+  /** Follows the page's downloads into the Downloads button / panel; fed by the DevTools protocol. */
+  private final Downloads downloads;
+  /** The Downloads popover ({@link DownloadsPanel}); null / disposed when closed. */
+  private @Nullable JBPopup downloadsPopup;
+  /** The toolbar's Downloads button, shown once this session has downloads; set once in the constructor. */
+  private @Nullable DumbAwareAction downloadsAction;
   /** Find in page (⌘F), between the toolbar and the page; hidden until opened. */
   private final JPanel findBar = new JPanel(new BorderLayout());
   private final JBTextField findField = new JBTextField(24);
@@ -245,6 +256,8 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
     sourceView = Urls.isViewSource(url);
     address.setText(url);
 
+    downloads = new Downloads(project, this::devTools, root::isShowing, item -> downloadStarted());
+    Disposer.register(this, downloads);
     if (!JBCefApp.isSupported()) {
       browser = null;
       root.add(new JBLabel("This tab needs PhpStorm's embedded browser (JCEF), which isn't available here.",
@@ -359,6 +372,8 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
         });
         // the emulation outlives navigations; set again in case Chromium started a new renderer for this page
         if (colorScheme() != ColorScheme.SYSTEM) applyColorScheme();
+        // a no-op unless the browser has a new DevTools client
+        downloads.attach(b.getDevToolsClient());
       }
 
       @Override
@@ -370,7 +385,11 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
         b.executeJavaScript(faviconQuery.inject(FAVICON_JS), b.getURL(), 0);
         b.executeJavaScript(liveReloadQuery.inject(LIVE_RELOAD_JS), b.getURL(), 0);
         readCanvas();
-        onEdt(() -> { if (findBar.isVisible()) runFind(true, false); });
+        onEdt(() -> {
+          if (findBar.isVisible()) runFind(true, false);
+          // the page has the keyboard: give Chromium its focus back after the navigation (see the mouse listener)
+          if (b.getUIComponent().isFocusOwner()) b.setFocus(true);
+        });
       }
 
       @Override
@@ -385,6 +404,7 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
       public void onAfterCreated(CefBrowser b) {
         // the DevTools protocol is there from now on (see devTools)
         if (colorScheme() != ColorScheme.SYSTEM) applyColorScheme();
+        downloads.attach(b.getDevToolsClient());
       }
 
       @Override
@@ -439,6 +459,16 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
         return true;
       }
     }, cef);
+
+    // Chromium drops the page's focus on every navigation (JCEF turns down its focus request), and on macOS /
+    // Linux JCEF only gives it back when Swing's focus moves to the page. Swing's focus usually stays on the page,
+    // so a text field clicked after a navigation got no caret. A click focuses the page, as JCEF does on Windows.
+    cef.getUIComponent().addMouseListener(new MouseAdapter() {
+      @Override
+      public void mousePressed(MouseEvent e) {
+        cef.setFocus(true);
+      }
+    });
 
     JPanel north = new JPanel(new BorderLayout());
     north.add(createToolbar(), BorderLayout.NORTH);
@@ -903,6 +933,112 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
     }
   }
 
+  // --- downloads (Chromium saves them; the button and its panel show them, see Downloads)
+
+  private DumbAwareAction downloadsAction() {
+    return new DumbAwareAction("Downloads", "This session's downloads", new DownloadsIcon()) {
+      @Override
+      public void actionPerformed(@NotNull AnActionEvent e) {
+        if (downloadsPopup != null && !downloadsPopup.isDisposed() && downloadsPopup.isVisible()) {
+          downloadsPopup.cancel();
+        } else {
+          showDownloads();
+        }
+      }
+
+      @Override
+      public void update(@NotNull AnActionEvent e) {
+        e.getPresentation().setVisible(!DownloadList.items().isEmpty());
+      }
+
+      @Override
+      public @NotNull ActionUpdateThread getActionUpdateThread() {
+        return ActionUpdateThread.EDT;
+      }
+    };
+  }
+
+  /** A download of this tab started: open the panel, as browsers do (the button may still be appearing). */
+  private void downloadStarted() {
+    if (!root.isShowing() || (downloadsPopup != null && !downloadsPopup.isDisposed() && downloadsPopup.isVisible())) return;
+    if (sideToolbar != null) sideToolbar.updateActionsAsync();
+    Timer timer = new Timer(250, e -> { if (root.isShowing()) showDownloads(); });
+    timer.setRepeats(false);
+    timer.start();
+  }
+
+  void showDownloads() {
+    if (downloadsPopup != null && !downloadsPopup.isDisposed()) downloadsPopup.cancel();
+    JBPopup popup = DownloadsPanel.create(this);
+    downloadsPopup = popup;
+    int width = popup.getContent().getPreferredSize().width;
+    Component button = downloadsButton();
+    if (button != null) {
+      // right-aligned under the button, which sits at the right end of the toolbar
+      popup.show(new RelativePoint(button, new Point(button.getWidth() - width, button.getHeight())));
+    } else if (root.isShowing()) {
+      int y = viewport.isShowing() ? viewport.getY() : 0;
+      popup.show(new RelativePoint(root, new Point(Math.max(0, root.getWidth() - width - JBUI.scale(8)), y)));
+    }
+    DownloadList.seen();
+  }
+
+  private @Nullable Component downloadsButton() {
+    if (sideToolbar == null) return null;
+    for (Component c : sideToolbar.getComponent().getComponents()) {
+      if (c instanceof AnActionHolder h && h.getAction() == downloadsAction && c.isShowing()) return c;
+    }
+    return null;
+  }
+
+  /**
+   * The Downloads button's icon: the download arrow, with a progress line under it while something downloads, and
+   * a dot when a download finished (green) or failed (red) since the panel was last open.
+   */
+  private static final class DownloadsIcon implements Icon {
+    private static final Color PROGRESS = new JBColor(0x3574F0, 0x548AF7);
+    private static final Color TRACK = new JBColor(0xDFE1E5, 0x43454A);
+    private static final Color DONE = new JBColor(0x208A3C, 0x57965C);
+    private static final Color FAILED = new JBColor(0xDB3B4B, 0xDB5C5C);
+    private final Icon base = AllIcons.Actions.Download;
+
+    @Override
+    public void paintIcon(Component c, Graphics g, int x, int y) {
+      base.paintIcon(c, g, x, y);
+      Graphics2D g2 = (Graphics2D) g.create();
+      try {
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        int w = getIconWidth();
+        int h = getIconHeight();
+        if (DownloadList.running()) {
+          double f = DownloadList.progress();
+          int line = JBUI.scale(2);
+          g2.setColor(TRACK);
+          g2.fillRect(x, y + h - line, w, line);
+          g2.setColor(PROGRESS);
+          // no size known: a short stretch, so it still reads as "busy"
+          g2.fillRect(x, y + h - line, (int) Math.round(w * (f < 0 ? 0.3 : Math.max(0.08, f))), line);
+        } else if (DownloadList.unseen() != null) {
+          int d = JBUI.scale(6);
+          g2.setColor(DownloadList.unseen() == DownloadEvents.Phase.FAILED ? FAILED : DONE);
+          g2.fillOval(x + w - d, y, d, d);
+        }
+      } finally {
+        g2.dispose();
+      }
+    }
+
+    @Override
+    public int getIconWidth() {
+      return base.getIconWidth();
+    }
+
+    @Override
+    public int getIconHeight() {
+      return base.getIconHeight();
+    }
+  }
+
   // --- console errors
 
   private void updateErrorLabel() {
@@ -931,8 +1067,16 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
       if (isGroupOrNewTab(item)) continue;
       right.addAll(optionals(item, Place.TOOLBAR));
     }
+    downloadsAction = downloadsAction();
+    right.add(downloadsAction);
     right.add(moreGroup());
     sideToolbar = toolbar(right);
+    // the button appears with the first download and draws the progress (DownloadsIcon reads the list)
+    DownloadList.addListener(() -> {
+      if (sideToolbar == null) return;
+      sideToolbar.updateActionsAsync();
+      sideToolbar.getComponent().repaint();
+    }, this);
 
     address.getEmptyText().setText("Enter a URL, e.g. localhost:3000");
     address.addKeyListener(new KeyAdapter() {
@@ -1011,8 +1155,8 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
     labels.add(zoomLabel);
     JPanel east = new JPanel(new BorderLayout(JBUI.scale(2), 0));
     east.setOpaque(false);
-    east.add(labels, BorderLayout.WEST);
-    east.add(sideToolbar.getComponent(), BorderLayout.CENTER);
+    east.add(centeredVertically(labels), BorderLayout.WEST);
+    east.add(centeredVertically(sideToolbar.getComponent()), BorderLayout.CENTER);
 
     JPanel bar = new JPanel(new BorderLayout(JBUI.scale(4), 0)) {
       @Override
@@ -1023,10 +1167,21 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
     };
     toolbarBar = bar;
     bar.setBorder(JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(2, 4)));
-    bar.add(navToolbar.getComponent(), BorderLayout.WEST);
+    bar.add(centeredVertically(navToolbar.getComponent()), BorderLayout.WEST);
     bar.add(address, BorderLayout.CENTER);
     bar.add(east, BorderLayout.EAST);
     return bar;
+  }
+
+  /**
+   * {@code c} at its preferred height, centred in the toolbar's height: the address field sets that height, and a
+   * {@code BorderLayout} side / {@code FlowLayout} row would put the icons and labels at its top.
+   */
+  private static JComponent centeredVertically(JComponent c) {
+    JPanel panel = new JPanel(new GridBagLayout());
+    panel.setOpaque(false);
+    panel.add(c);
+    return panel;
   }
 
   /**
@@ -1556,6 +1711,7 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
   public void deselectNotify() {
     // another tab: the popover is about this page
     if (sharePopup != null && !sharePopup.isDisposed()) sharePopup.cancel();
+    if (downloadsPopup != null && !downloadsPopup.isDisposed()) downloadsPopup.cancel();
   }
 
   @Override

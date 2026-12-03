@@ -10,7 +10,7 @@ This plugin makes each site a (virtual) file instead, so it is a real editor tab
 
 ## Status (19 Nov 2026)
 
-- Version 0.7.0, id `nl.netonic.editor-browser`, vendor Netonic, `since-build` 262 (PhpStorm 2026.2+).
+- Version 0.8.0, id `nl.netonic.editor-browser`, vendor Netonic, `since-build` 262 (PhpStorm 2026.2+).
   Distributed via GitHub Releases + `updatePlugins.xml` (custom plugin repository), not the Marketplace.
 - Verified on PhpStorm 2026.3 (263.7307.215): `tools/api-check.sh` reports no internal / experimental / deprecated
   API use. `tools/sandbox/e2e.sh` passed 31/31 for 0.2.2. For 0.3.0 (19 Nov 2026) the last full run was 43/54:
@@ -41,6 +41,11 @@ This plugin makes each site a (virtual) file instead, so it is a real editor tab
   one session, not reproduced in 4 tries) the IDE closed all tabs and reopened the PDF tab around toggling
   `openpdf` with a PDF tab navigated to `file:///`; cause unknown. Not verified: the viewer on 2026.2's JCEF,
   Windows / Linux.
+- 0.8.0 (3 Dec 2026): downloads shown in the tab (Downloads button + panel), the caret after
+  a navigation, toolbar icons centred. The new e2e section 10h (10 checks) passed against a running sandbox; the
+  full `e2e.sh` wasn't rerun. The e2e
+  downloads go to `$ROOT/downloads` (`Browser.setDownloadBehavior` with a `downloadPath`), not the user's folder.
+  Once, the first cancel of a download (an earlier status-bar version) didn't stop it; every later one did.
 - `EditorEmptyTextProvider`/`EditorEmptyTextSink` (`impl` package) are `@ApiStatus.Internal` with no stable
   replacement; don't reintroduce an empty-editor-placeholder hint through them, `api-check.sh` will flag it.
 - Not verified yet: building against 2026.2.3 in the release workflow (the Linux tarball's JCEF folder is matched
@@ -152,6 +157,26 @@ This plugin makes each site a (virtual) file instead, so it is a real editor tab
   Vite `/@vite/client`, webpack `webpackHotUpdate*`, LiveReload, Browsersync) skip front-end files
   (`core/LiveReload`). IDE saves only, deliberately not VFS changes: frameworks write caches / compiled templates
   on every request, which would loop.
+- Downloads: Chromium saves them itself (the OS Downloads folder, "name (1).ext"), silently. JCEF's out-of-process
+  mode never installs a `CefDownloadHandler` (the browser is a `RemoteBrowser`, `CefClient.downloadHandler_` stays
+  null), so the DevTools protocol reports them instead: `Downloads` (one per `BrowserEditor`) sends
+  `Browser.setDownloadBehavior` `{behavior: default, eventsEnabled: true}` (in `onAfterCreated`, again for a new
+  DevTools client; Chromium applies it but never answers, so don't wait for the reply; it outlives navigations, and
+  only the tab whose page downloads gets the events) and turns `Browser.downloadWillBegin` / `downloadProgress`
+  (`core/DownloadEvents`, pure JDK: a flat JSON reader, status lines) into `DownloadList` items (app-wide, this
+  session, newest first, like a browser window's list). UI, as Chrome's download bubble: the toolbar's Downloads
+  action (not a `ToolbarLayout` item; visible once the list has items; `DownloadsIcon` paints a progress line while
+  something downloads, a green / red dot for a finished / failed one not seen yet) and `DownloadsPanel` (a `JBPopup`
+  under the button that doesn't take focus; opens by itself when a download of this tab starts; rows with a progress
+  bar, Cancel → `Browser.cancelDownload`, Open / Reveal). A balloon (group `Editor Browser Downloads`) only when the
+  download finishes while its tab isn't showing.
+- Focus / caret: Chromium drops the page's focus on every navigation (JCEF's focus handler turns down its request),
+  and JCEF gives it back on a click only on Windows; on macOS / Linux only a Swing focus change does, and Swing's focus
+  usually stays on the page, so a text field clicked after a navigation showed no caret. A mouse listener on the
+  OSR component calls `CefBrowser.setFocus(true)` on press, and `onLoadEnd` does when the page has Swing's focus.
+- Toolbar alignment: the address field sets the toolbar's height; the toolbars and the label row (console badge,
+  HTTP status, scheme / width / zoom labels) sit in `centeredVertically` (`GridBagLayout`) panels, else a
+  `BorderLayout` side / `FlowLayout` row puts them at the top.
 - `core/LoadErrors` — **pure JDK**: which load errors are shown, which wait for the server, a sentence per Chromium
   error name (`CefLoadHandler.ErrorCode.name()`), HTTP status reasons, host / port of a URL.
 - `BrowserTabTitleProvider` — tab text = page title (40 chars) or host; tooltip = URL.
@@ -198,7 +223,7 @@ tools/sandbox/e2e.sh     # macOS: sandboxed PhpStorm (own config under /tmp/ebde
 - Sandbox (`tools/sandbox/`): `demo.sh` starts PhpStorm with its own config/system/plugins and serves
   `/tmp/ebdemo/site` on `127.0.0.1:8765` (`EBDEMO_PORT`; `server.py`, basic auth `eb` / `secret` on `/auth/`, and
   `/slow/<ms>`, `/stall/<ms>` (an image that takes that long), `/status/<code>`, `/drop` (no answer), `/pdf` (a
-  PDF without `.pdf` in the URL)); `demo.sh` writes small test PDFs (`project/doc.pdf`, `site/doc.pdf`); `cmd.sh <command>` talks to the helper plugin
+  PDF without `.pdf` in the URL), `/download/<ms>` (a 1 MB attachment that takes that long; `form.html` links it)); `demo.sh` writes small test PDFs (`project/doc.pdf`, `site/doc.pdf`); `cmd.sh <command>` talks to the helper plugin
   (`helper/Commands.java`: `open`, `tabs`, `state`, `js`, `click x y`, `rclick x y` (Chromium's context menu),
   `buttons` (the tab's visible toolbar buttons), `layout default | item=place …` (set the toolbar layout),
   `filetype <path>` (file type + editor providers of a file), `refresh <path>` (VFS refresh, as on window
@@ -206,7 +231,9 @@ tools/sandbox/e2e.sh     # macOS: sandboxed PhpStorm (own config under /tmp/ebde
   `auth [user password | cancel]` (the Sign In dialog's text, or fill in / cancel it), `cdp <method> [json]` (a
   DevTools protocol call), `loaderrors` (record / print Chromium load errors), `loadevents [clear]` (record / print every load callback, in
   order), `notice <link>` (click a link of the notice bar; `state` prints `progress`, `tabicon`, `http`, `notice`),
-  `menu [label]` (list / pick an item of the open list popup), `dump`, `stroke "meta L"`, `action <id>`, `type`,
+  `menu [label]` (list / pick an item of the open list popup), `notifications` (the project's balloons and their
+  actions), `downloads [cancel | close | shot <file>]` (the tab's Downloads panel rows, or click a Cancel), `centres` (vertical centre of
+  the address field and each toolbar item, in toolbar pixels), `dump`, `stroke "meta L"`, `action <id>`, `type`,
   `key`, `file`, `select`, `shot`, `quit`; `demo.sh --probe` reloads it without a restart). JCEF runs off-screen
   (OSR) there, so `shot` (Swing paint) includes the page. A script `click()` on a `target=_blank` link is blocked
   as a popup without a user gesture: use `click x y` (real mouse event) for that.

@@ -5,6 +5,7 @@ plus a few endpoints for the loading / error checks of e2e.sh:
   /status/<code>  a page with that HTTP status (e.g. 404, 500)
   /drop           closes the connection without an answer (Chromium: ERR_EMPTY_RESPONSE)
   /pdf            doc.pdf as application/pdf at a URL without .pdf (as a download.php?id=… would)
+  /download/<ms>  an attachment "eb-slow.bin" (1 MB) that takes about <ms> milliseconds to arrive
    python3 -I tools/sandbox/server.py <port> <folder>
 """
 import base64
@@ -63,6 +64,21 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+            return None
+        if self.path.startswith("/download/"):
+            ms, chunks = self.number("/download/"), 20
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", 'attachment; filename="eb-slow.bin"')
+            self.send_header("Content-Length", str(chunks * 52428))
+            self.end_headers()
+            try:
+                for _ in range(chunks):
+                    self.wfile.write(b"x" * 52428)
+                    self.wfile.flush()
+                    time.sleep(ms / 1000 / chunks)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
             return None
         if self.path.startswith("/drop"):
             self.close_connection = True

@@ -38,6 +38,7 @@ public final class CoreTests {
     test("ToolbarLayout: defaults, changes, saved form", CoreTests::toolbarLayout);
     test("LoadErrors: which errors show, waiting for a server, sentences", CoreTests::loadErrors);
     test("LoadErrors: HTTP statuses, site, host and port", CoreTests::loadErrorsParts);
+    test("DownloadEvents: DevTools download events, sizes, status lines", CoreTests::downloadEvents);
 
     System.out.println();
     System.out.println(passed + " passed, " + failed.size() + " failed");
@@ -482,6 +483,52 @@ public final class CoreTests {
     eq(80, LoadErrors.portOf("http://backend.test/"));
     eq(443, LoadErrors.portOf("https://example.com"));
     eq(-1, LoadErrors.portOf("about:blank"));
+  }
+
+  static void downloadEvents() {
+    DownloadEvents.Begin b = DownloadEvents.begin("{\"frameId\":\"EF\",\"guid\":\"g-1\",\"url\":\"http://127.0.0.1:8765/doc.pdf\","
+        + "\"suggestedFilename\":\"r\\u00e9port \\\"1\\\".pdf\"}");
+    eq("g-1", b.guid());
+    eq("http://127.0.0.1:8765/doc.pdf", b.url());
+    eq("r\u00e9port \"1\".pdf", b.suggestedFilename());
+    eq(null, DownloadEvents.begin("{\"frameId\":\"EF\"}"));
+    eq(null, DownloadEvents.begin("not json"));
+    DownloadEvents.Progress p = DownloadEvents.progress(
+        "{\"guid\":\"g-1\",\"totalBytes\":1170,\"receivedBytes\":0,\"state\":\"inProgress\"}");
+    eq(DownloadEvents.State.IN_PROGRESS, p.state());
+    eq(1170L, p.total());
+    eq(0L, p.received());
+    eq(null, p.filePath());
+    p = DownloadEvents.progress("{ \"guid\": \"g-1\", \"totalBytes\": 1.17e3, \"receivedBytes\": 1170, \"state\": \"completed\","
+        + " \"filePath\": \"/Users/x/Downloads/report (4).pdf\" }");
+    eq(DownloadEvents.State.COMPLETED, p.state());
+    eq(1170L, p.total());
+    eq("/Users/x/Downloads/report (4).pdf", p.filePath());
+    eq(DownloadEvents.State.CANCELED,
+        DownloadEvents.progress("{\"guid\":\"g\",\"totalBytes\":0,\"receivedBytes\":5,\"state\":\"canceled\"}").state());
+    // nested values are skipped, later members still read; Windows paths unescaped
+    p = DownloadEvents.progress("{\"extra\":{\"a\":[1,{\"b\":\"}\"}]},\"guid\":\"g\",\"state\":\"completed\","
+        + "\"filePath\":\"C:\\\\Users\\\\x\\\\a.zip\",\"totalBytes\":null}");
+    eq("g", p.guid());
+    eq("C:\\Users\\x\\a.zip", p.filePath());
+    eq(0L, p.total());
+    eq(null, DownloadEvents.progress("{\"guid\":\"g\",\"state\":\"comp"));
+    eq("512 B", DownloadEvents.size(512));
+    eq("1.5 KB", DownloadEvents.size(1536));
+    eq("23 MB", DownloadEvents.size(23L * 1024 * 1024));
+    eq("1.2 GB", DownloadEvents.size(1288490189L));
+    eq("1.0 MB", DownloadEvents.size(1048560));
+    eq("Starting…", DownloadEvents.statusText(DownloadEvents.Phase.DOWNLOADING, 0, 0));
+    eq("512 KB of 1.0 MB", DownloadEvents.statusText(DownloadEvents.Phase.DOWNLOADING, 512 * 1024, 1048560));
+    eq("3.0 KB", DownloadEvents.statusText(DownloadEvents.Phase.DOWNLOADING, 3072, 0));
+    eq("1.1 KB", DownloadEvents.statusText(DownloadEvents.Phase.DONE, 1170, 1170));
+    eq("1.1 KB", DownloadEvents.statusText(DownloadEvents.Phase.DONE, 0, 1170));
+    eq("Cancelled", DownloadEvents.statusText(DownloadEvents.Phase.CANCELLED, 10, 100));
+    eq("Failed", DownloadEvents.statusText(DownloadEvents.Phase.FAILED, 10, 100));
+    eq(0.25, DownloadEvents.fraction(25, 100));
+    eq(1.0, DownloadEvents.fraction(120, 100));
+    eq(-1.0, DownloadEvents.fraction(25, 0));
+    eq("1023 KB", DownloadEvents.size(1023L * 1024));
   }
 
   private static void test(String name, Runnable body) {
