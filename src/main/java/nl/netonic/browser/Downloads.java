@@ -7,8 +7,11 @@ import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.fileEditor.OpenFileDescriptor;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.text.StringUtil;
+import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VirtualFile;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -140,7 +143,7 @@ final class Downloads implements CefDevToolsClient.EventListener, Disposable {
       Path path = Path.of(item.path);
       var n = group.createNotification("Downloaded " + StringUtil.escapeXmlEntities(path.getFileName().toString()),
           StringUtil.escapeXmlEntities(item.statusText() + " · " + location(path.getParent())), NotificationType.INFORMATION);
-      n.addAction(NotificationAction.createSimpleExpiring("Open", () -> BrowserUtil.open(path.toString())));
+      n.addAction(NotificationAction.createSimpleExpiring("Open", () -> open(project, path)));
       n.addAction(NotificationAction.createSimple(RevealFileAction.getActionName(), () -> RevealFileAction.openFile(path)));
       n.notify(project);
     } else if (item.phase == Phase.FAILED) {
@@ -156,6 +159,24 @@ final class Downloads implements CefDevToolsClient.EventListener, Disposable {
     Path home = Path.of(System.getProperty("user.home"));
     if (dir.equals(home)) return "~";
     return dir.startsWith(home) ? "~/" + home.relativize(dir).toString().replace('\\', '/') : dir.toString();
+  }
+
+  /**
+   * Open of a saved download: a PDF in its own PhpStorm tab ({@link PdfEditorProvider}) while
+   * {@link BrowserStore#isOpenPdfFiles()} is on, anything else (or a PDF with the setting off) in the system's app.
+   * EDT. True when it opened in the IDE.
+   */
+  static boolean open(@NotNull Project project, @NotNull Path path) {
+    if (!project.isDisposed() && BrowserStore.getInstance().isOpenPdfFiles()) {
+      // the Downloads folder is outside the project: the VFS may not know the file yet
+      VirtualFile file = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(path);
+      if (PdfEditorProvider.applies(file)) {
+        new OpenFileDescriptor(project, file).navigateInEditor(project, true);
+        return true;
+      }
+    }
+    BrowserUtil.open(path.toString());
+    return false;
   }
 
   /** Chromium's default download folder. */

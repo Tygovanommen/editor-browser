@@ -1,9 +1,9 @@
 package nl.netonic.browser;
 
 import com.intellij.icons.AllIcons;
-import com.intellij.ide.BrowserUtil;
 import com.intellij.ide.actions.RevealFileAction;
 import com.intellij.openapi.Disposable;
+import com.intellij.openapi.project.Project;
 import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.ui.popup.JBPopup;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
@@ -21,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JPanel;
@@ -42,10 +43,12 @@ final class DownloadsPanel extends JPanel {
   private final JPanel footer = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
   private final ActionLink clear = new ActionLink("Clear List", (ActionListener) e -> DownloadList.clearFinished());
   private final List<Row> shown = new ArrayList<>();
+  private final Project project;
   private @Nullable JBPopup popup;
 
-  private DownloadsPanel() {
+  private DownloadsPanel(Project project) {
     super(new BorderLayout());
+    this.project = project;
     setBorder(JBUI.Borders.empty(4, 10, 8, 10));
     rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
     add(rows, BorderLayout.CENTER);
@@ -57,8 +60,8 @@ final class DownloadsPanel extends JPanel {
     add(footer, BorderLayout.SOUTH);
   }
 
-  static JBPopup create(Disposable parent) {
-    DownloadsPanel panel = new DownloadsPanel();
+  static JBPopup create(Project project, Disposable parent) {
+    DownloadsPanel panel = new DownloadsPanel(project);
     JBPopup popup = JBPopupFactory.getInstance().createComponentPopupBuilder(panel, null)
         .setTitle("Downloads")
         // it opens by itself while the user may be typing in the page: don't take the keyboard
@@ -86,7 +89,7 @@ final class DownloadsPanel extends JPanel {
       rows.removeAll();
       shown.clear();
       for (Item item : items) {
-        Row row = new Row(item);
+        Row row = new Row(item, this::open);
         shown.add(row);
         rows.add(row);
       }
@@ -103,6 +106,11 @@ final class DownloadsPanel extends JPanel {
     JBPopup p = popup;
     if (!same && p != null && p.isVisible()) p.pack(false, true);
     if (p != null && p.isVisible()) DownloadList.seen();
+  }
+
+  /** Open of a row: a PDF opens in a PhpStorm tab, which the popover would cover, so it closes then. */
+  private void open(Path path) {
+    if (Downloads.open(project, path) && popup != null && !popup.isDisposed()) popup.cancel();
   }
 
   /** Where the newest saved download went, else Chromium's default folder. */
@@ -128,7 +136,7 @@ final class DownloadsPanel extends JPanel {
     private final ActionLink open;
     private final ActionLink reveal;
 
-    Row(Item item) {
+    Row(Item item, Consumer<Path> opener) {
       super(new BorderLayout(JBUI.scale(8), 0));
       this.item = item;
       setBorder(JBUI.Borders.empty(6, 0));
@@ -151,7 +159,7 @@ final class DownloadsPanel extends JPanel {
       add(text, BorderLayout.CENTER);
 
       cancel = new ActionLink("Cancel", (ActionListener) e -> item.cancel());
-      open = new ActionLink("Open", (ActionListener) e -> { if (item.path != null) BrowserUtil.open(item.path); });
+      open = new ActionLink("Open", (ActionListener) e -> { if (item.path != null) opener.accept(Path.of(item.path)); });
       reveal = new ActionLink(RevealFileAction.getActionName(), (ActionListener) e -> {
         if (item.path != null) RevealFileAction.openFile(Path.of(item.path));
       });

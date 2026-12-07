@@ -10,7 +10,7 @@ This plugin makes each site a (virtual) file instead, so it is a real editor tab
 
 ## Status (19 Nov 2026)
 
-- Version 0.8.0, id `nl.netonic.editor-browser`, vendor Netonic, `since-build` 262 (PhpStorm 2026.2+).
+- Version 0.8.1, id `nl.netonic.editor-browser`, vendor Netonic, `since-build` 262 (PhpStorm 2026.2+).
   Distributed via GitHub Releases + `updatePlugins.xml` (custom plugin repository), not the Marketplace.
 - Verified on PhpStorm 2026.3 (263.7307.215): `tools/api-check.sh` reports no internal / experimental / deprecated
   API use. `tools/sandbox/e2e.sh` passed 31/31 for 0.2.2. For 0.3.0 (19 Nov 2026) the last full run was 43/54:
@@ -46,6 +46,8 @@ This plugin makes each site a (virtual) file instead, so it is a real editor tab
   full `e2e.sh` wasn't rerun. The e2e
   downloads go to `$ROOT/downloads` (`Browser.setDownloadBehavior` with a `downloadPath`), not the user's folder.
   Once, the first cancel of a download (an earlier status-bar version) didn't stop it; every later one did.
+- 0.8.1 (7 Dec 2026): Open of a downloaded PDF opens it in a PhpStorm tab. Section 10h alone 13/13 (2 new checks);
+  the full `e2e.sh` wasn't rerun.
 - `EditorEmptyTextProvider`/`EditorEmptyTextSink` (`impl` package) are `@ApiStatus.Internal` with no stable
   replacement; don't reintroduce an empty-editor-placeholder hint through them, `api-check.sh` will flag it.
 - Not verified yet: building against 2026.2.3 in the release workflow (the Linux tarball's JCEF folder is matched
@@ -168,7 +170,9 @@ This plugin makes each site a (virtual) file instead, so it is a real editor tab
   action (not a `ToolbarLayout` item; visible once the list has items; `DownloadsIcon` paints a progress line while
   something downloads, a green / red dot for a finished / failed one not seen yet) and `DownloadsPanel` (a `JBPopup`
   under the button that doesn't take focus; opens by itself when a download of this tab starts; rows with a progress
-  bar, Cancel → `Browser.cancelDownload`, Open / Reveal). A balloon (group `Editor Browser Downloads`) only when the
+  bar, Cancel → `Browser.cancelDownload`, Open / Reveal). Open (panel and balloon, `Downloads.open`): a `.pdf`
+  opens in its PhpStorm tab (`PdfEditorProvider`, VFS refresh first: the Downloads folder is outside the project)
+  while `openPdfFiles` is on, and the panel closes; anything else goes to the system app. A balloon (group `Editor Browser Downloads`) only when the
   download finishes while its tab isn't showing.
 - Focus / caret: Chromium drops the page's focus on every navigation (JCEF's focus handler turns down its request),
   and JCEF gives it back on a click only on Windows; on macOS / Linux only a Swing focus change does, and Swing's focus
@@ -232,7 +236,7 @@ tools/sandbox/e2e.sh     # macOS: sandboxed PhpStorm (own config under /tmp/ebde
   DevTools protocol call), `loaderrors` (record / print Chromium load errors), `loadevents [clear]` (record / print every load callback, in
   order), `notice <link>` (click a link of the notice bar; `state` prints `progress`, `tabicon`, `http`, `notice`),
   `menu [label]` (list / pick an item of the open list popup), `notifications` (the project's balloons and their
-  actions), `downloads [cancel | close | shot <file>]` (the tab's Downloads panel rows, or click a Cancel), `centres` (vertical centre of
+  actions), `downloads [cancel | open <name> | close | shot <file>]` (the tab's Downloads panel rows, or click a Cancel / an Open), `centres` (vertical centre of
   the address field and each toolbar item, in toolbar pixels), `dump`, `stroke "meta L"`, `action <id>`, `type`,
   `key`, `file`, `select`, `shot`, `quit`; `demo.sh --probe` reloads it without a restart). JCEF runs off-screen
   (OSR) there, so `shot` (Swing paint) includes the page. A script `click()` on a `target=_blank` link is blocked

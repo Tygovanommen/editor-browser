@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>nl.netonic.editor-browser</id>
   <name>Editor Browser</name>
-  <version>0.8.0</version>
+  <version>0.8.1</version>
   <vendor url="https://netonic.nl">Netonic</vendor>
   <idea-version since-build="262"/>
 
@@ -46,6 +46,13 @@
   ]]></description>
 
   <change-notes><![CDATA[
+    <p>0.8.1</p>
+    <ul>
+      <li>A downloaded PDF opens in a PhpStorm tab: <i>Open</i> in the Downloads panel (or in the "Downloaded"
+          balloon) shows it in the editor, as opening a PDF from the project does, instead of in the system's PDF
+          app. Other files, and PDFs with <i>Open PDF files in a browser tab</i> turned off, still open in their
+          app.</li>
+    </ul>
     <p>0.8.0</p>
     <ul>
       <li>Downloads are visible: as in a browser, a download opens a Downloads panel under the tab's toolbar with

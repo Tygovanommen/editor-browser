@@ -969,7 +969,7 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
 
   void showDownloads() {
     if (downloadsPopup != null && !downloadsPopup.isDisposed()) downloadsPopup.cancel();
-    JBPopup popup = DownloadsPanel.create(this);
+    JBPopup popup = DownloadsPanel.create(project, this);
     downloadsPopup = popup;
     int width = popup.getContent().getPreferredSize().width;
     Component button = downloadsButton();

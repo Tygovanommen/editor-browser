@@ -623,8 +623,9 @@ public final class Commands {
           out.append('\n');
         }
       }
-      // downloads [cancel | close | shot <file>]: the selected tab's Downloads panel, one row per line
-      // ("name | status [links]"), or "no panel"; cancel clicks the first row's Cancel; shot paints the panel
+      // downloads [cancel | open <name> | close | shot <file>]: the selected tab's Downloads panel, one row per line
+      // ("name | status [links]"), or "no panel"; cancel clicks the first row's Cancel, open the Open of the row
+      // named <name>; shot paints the panel
       case "downloads" -> {
         com.intellij.openapi.ui.popup.JBPopup popup =
             field(selectedBrowser(), "downloadsPopup", com.intellij.openapi.ui.popup.JBPopup.class);
@@ -648,8 +649,11 @@ public final class Commands {
           if (popup.getContent().getClass().getSimpleName().equals("DownloadsPanel")) panel = popup.getContent();
           if (panel == null) throw new IllegalStateException("no DownloadsPanel in the popup");
           boolean clickCancel = arg.equals("cancel");
+          String openName = arg.startsWith("open ") ? arg.substring(5) : null;
+          com.intellij.ui.components.ActionLink toOpen = null;
           for (Object row : field(panel, "shown", List.class)) {
-            String text = field(row, "name", JBLabel.class).getText() + " | " + field(row, "status", JBLabel.class).getText();
+            String rowName = field(row, "name", JBLabel.class).getText();
+            String text = rowName + " | " + field(row, "status", JBLabel.class).getText();
             for (String link : List.of("cancel", "open", "reveal")) {
               com.intellij.ui.components.ActionLink l = field(row, link, com.intellij.ui.components.ActionLink.class);
               if (l.isVisible()) {
@@ -658,11 +662,18 @@ public final class Commands {
                   clickCancel = false;
                   text += " (clicked Cancel)";
                 }
+                if (link.equals("open") && rowName.equals(openName)) {
+                  toOpen = l;
+                  text += " (clicked Open)";
+                }
                 text += " [" + l.getText() + "]";
               }
             }
             out.append(text).append('\n');
           }
+          // after listing: Open may close the panel
+          if (openName != null && toOpen == null) throw new IllegalStateException("no Open for " + openName);
+          if (toOpen != null) toOpen.doClick();
         }
       }
       // centres: the vertical centre (in toolbar pixels) of the address field and each item shown on the toolbar

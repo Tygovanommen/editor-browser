@@ -484,6 +484,11 @@ c downloads cancel >/dev/null
 contains "… whose Cancel stops it" "eb-slow.bin | Cancelled" c downloads
 sleep 7
 [ ! -f "$DL/eb-slow.bin" ] && pass "… no file" || fail "… no file" "$(ls "$DL" | tr '\n' ' ')"
+c downloads open report.pdf >/dev/null
+contains "Open of a downloaded PDF opens it in a PhpStorm tab (not the system app)" "* file report.pdf (browser tab)" c tabs
+contains "… and closes the panel" "no panel" c downloads
+c focustab "EB Form" >/dev/null
+until_has 15 "* browser 'EB Form'" c tabs
 c downloads close >/dev/null
 # Chromium drops the page's focus on a navigation; a click in a text field must give it back (else: no caret)
 c js "location.href='http://localhost:$PORT/form.html'" >/dev/null
