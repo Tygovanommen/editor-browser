@@ -77,6 +77,7 @@ import nl.netonic.browser.core.Js;
 import nl.netonic.browser.core.LiveReload;
 import nl.netonic.browser.core.LoadErrors;
 import nl.netonic.browser.core.SharePreview;
+import nl.netonic.browser.core.StatusText;
 import nl.netonic.browser.core.ToolbarLayout;
 import nl.netonic.browser.core.ToolbarLayout.Item;
 import nl.netonic.browser.core.ToolbarLayout.Place;
@@ -155,7 +156,9 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
   /** "Dark" / "Light" left of the width label when the color scheme is forced; click for the system's. */
   private final JBLabel schemeLabel = new JBLabel();
   /** Holds the page: the full tab, or a column of the device width (at the zoom) centred in it. */
-  private final JPanel viewport = new Viewport();
+  private final Viewport viewport = new Viewport();
+  /** The hovered link's URL over the page's bottom-left corner (Chromium's status message). */
+  private final StatusBubble statusBubble = new StatusBubble(this::relayoutViewport);
   /** Red error icon + count when the page logged console errors; click for DevTools. */
   private final JBLabel errorLabel = new JBLabel();
   /** "500" / "404" when the server answered the page with an HTTP error status. */
@@ -291,6 +294,11 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
       }
 
       @Override
+      public void onStatusMessage(CefBrowser b, String value) {
+        onEdt(() -> showStatus(value));
+      }
+
+      @Override
       public boolean onConsoleMessage(CefBrowser b, CefSettings.LogSeverity level, String message, String source,
           int line) {
         if (level == CefSettings.LogSeverity.LOGSEVERITY_ERROR || level == CefSettings.LogSeverity.LOGSEVERITY_FATAL) {
@@ -366,6 +374,7 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
         console.clear();
         pageReloadsItself = false;
         onEdt(() -> {
+          statusBubble.clear();
           updateErrorLabel();
           updateZoomLabel();
           pageLoaded();
@@ -468,6 +477,21 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
       public void mousePressed(MouseEvent e) {
         cef.setFocus(true);
       }
+
+      @Override
+      public void mouseExited(MouseEvent e) {
+        // off the page: no link under the mouse any more (Chromium may not say so)
+        statusBubble.mouseLeft();
+      }
+    });
+    // the link preview gets out of the mouse's way, as in a browser
+    cef.getUIComponent().addMouseMotionListener(new MouseAdapter() {
+      @Override
+      public void mouseMoved(MouseEvent e) {
+        Component page = browser.getComponent();
+        Point p = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), viewport);
+        statusBubble.mouseAt(p.x, p.y, page.getBounds());
+      }
     });
 
     JPanel north = new JPanel(new BorderLayout());
@@ -475,7 +499,7 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
     north.add(createNotice(), BorderLayout.CENTER);
     north.add(createFindBar(), BorderLayout.SOUTH);
     root.add(north, BorderLayout.NORTH);
-    viewport.add(browser.getComponent());
+    viewport.setPage(browser.getComponent(), statusBubble);
     root.add(viewport, BorderLayout.CENTER);
     registerShortcuts();
   }
@@ -624,30 +648,66 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
     widthLabel.setVisible(w != DeviceWidths.FULL);
   }
 
+  /**
+   * Chromium's status message: the URL of the link under the mouse, empty when there is none. Shown over the
+   * page's bottom-left corner; a windowed (not off-screen) browser is a native view that would cover that, so
+   * there it goes to the IDE's status bar instead.
+   */
+  private void showStatus(@Nullable String value) {
+    if (browser == null) return;
+    if (browser.isOffScreenRendering()) {
+      statusBubble.setStatus(value);
+    } else if (root.isShowing()) {
+      String shown = StatusText.display(value);
+      StatusBar.Info.set(shown == null ? "" : shown, project);
+    }
+  }
+
   private void relayoutViewport() {
     viewport.revalidate();
     viewport.repaint();
   }
 
-  /** Lays the page out at the device width (times the zoom), centred, with a line either side; else fills. */
+  /**
+   * Lays the page out at the device width (times the zoom), centred, with a line either side; else fills. The
+   * link preview ({@link StatusBubble}) sits over the page's bottom corner.
+   */
   private final class Viewport extends JPanel {
+    private @Nullable Component page;
+    private @Nullable StatusBubble bubble;
+
     Viewport() {
       super(null);
       setBackground(JBColor.namedColor("EditorTabs.background", JBColor.PanelBackground));
     }
 
+    void setPage(Component page, StatusBubble bubble) {
+      this.page = page;
+      this.bubble = bubble;
+      // the first child is painted last: the bubble over the page (off-screen rendering: the page is a lightweight
+      // component; a windowed browser would cover it, see showStatus)
+      add(bubble);
+      add(page);
+    }
+
+    @Override
+    public boolean isOptimizedDrawingEnabled() {
+      // children overlap (the bubble over the page): repaint them together
+      return false;
+    }
+
     @Override
     public void doLayout() {
-      if (getComponentCount() == 0) return;
+      if (page == null) return;
       int w = DeviceWidths.frameWidth(deviceWidth(), zoom(), getWidth());
-      getComponent(0).setBounds((getWidth() - w) / 2, 0, w, getHeight());
+      page.setBounds((getWidth() - w) / 2, 0, w, getHeight());
+      if (bubble != null) bubble.setBounds(bubble.bounds(page.getBounds()));
     }
 
     @Override
     protected void paintComponent(Graphics g) {
       super.paintComponent(g);
-      if (getComponentCount() == 0) return;
-      Component page = getComponent(0);
+      if (page == null) return;
       if (page.getWidth() >= getWidth()) return;
       g.setColor(JBColor.border());
       g.drawLine(page.getX() - 1, 0, page.getX() - 1, getHeight());
@@ -1709,6 +1769,7 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
 
   @Override
   public void deselectNotify() {
+    statusBubble.clear();
     // another tab: the popover is about this page
     if (sharePopup != null && !sharePopup.isDisposed()) sharePopup.cancel();
     if (downloadsPopup != null && !downloadsPopup.isDisposed()) downloadsPopup.cancel();
@@ -1745,6 +1806,7 @@ public final class BrowserEditor extends UserDataHolderBase implements FileEdito
   @Override
   public void dispose() {
     // the browser is disposed with this editor (Disposer.register in the constructor)
+    statusBubble.dispose();
     stopWaitingForServer();
     if (progressTimer != null) progressTimer.stop();
     progressTimer = null;

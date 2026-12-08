@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>nl.netonic.editor-browser</id>
   <name>Editor Browser</name>
-  <version>0.8.1</version>
+  <version>0.9.0</version>
   <vendor url="https://netonic.nl">Netonic</vendor>
   <idea-version since-build="262"/>
 
@@ -46,6 +46,12 @@
   ]]></description>
 
   <change-notes><![CDATA[
+    <p>0.9.0</p>
+    <ul>
+      <li>Link preview: hovering a link shows its URL in the page's bottom-left corner, as in a browser. It moves
+          to the right when the mouse gets close, cuts a long URL in the middle and shows all of it after a moment
+          on the same link.</li>
+    </ul>
     <p>0.8.1</p>
     <ul>
       <li>A downloaded PDF opens in a PhpStorm tab: <i>Open</i> in the Downloads panel (or in the "Downloaded"

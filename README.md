@@ -63,6 +63,7 @@ still there after a restart.
 - **Downloads you can see:** as in a browser, a download opens a Downloads panel under the tab's toolbar, with its
   progress and *Cancel*, then *Open* / *Reveal in Finder*. The toolbar's Downloads button shows the progress and
   opens the panel again later. Files go to your Downloads folder.
+- **Link preview:** hover a link to see its URL in the bottom-left corner of the page, as in a browser.
 - **Page source:** right-click the page › *View Page Source* opens the HTML in a new tab (`view-source:` addresses
   work in the address bar too).
 - **Remembers:** tabs come back after a restart on the page you left them, with their zoom, device width and color

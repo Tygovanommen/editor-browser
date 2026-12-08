@@ -8,9 +8,9 @@ Why it exists: PhpStorm's "Open in Editor Tab" for tool windows only works for t
 internal `ToolWindowInEditorSupport` (the Terminal does), so browser plugins such as GBrowser stay side panels.
 This plugin makes each site a (virtual) file instead, so it is a real editor tab.
 
-## Status (19 Nov 2026)
+## Status (8 Dec 2026)
 
-- Version 0.8.1, id `nl.netonic.editor-browser`, vendor Netonic, `since-build` 262 (PhpStorm 2026.2+).
+- Version 0.9.0, id `nl.netonic.editor-browser`, vendor Netonic, `since-build` 262 (PhpStorm 2026.2+).
   Distributed via GitHub Releases + `updatePlugins.xml` (custom plugin repository), not the Marketplace.
 - Verified on PhpStorm 2026.3 (263.7307.215): `tools/api-check.sh` reports no internal / experimental / deprecated
   API use. `tools/sandbox/e2e.sh` passed 31/31 for 0.2.2. For 0.3.0 (19 Nov 2026) the last full run was 43/54:
@@ -48,6 +48,9 @@ This plugin makes each site a (virtual) file instead, so it is a real editor tab
   Once, the first cancel of a download (an earlier status-bar version) didn't stop it; every later one did.
 - 0.8.1 (7 Dec 2026): Open of a downloaded PDF opens it in a PhpStorm tab. Section 10h alone 13/13 (2 new checks);
   the full `e2e.sh` wasn't rerun.
+- 0.9.0 (8 Dec 2026): link preview (the hovered link's URL in the page's bottom-left corner). Section 10i alone
+  7/7; the full `e2e.sh` wasn't rerun. Your own mouse over the sandbox window sends real hovers too (Chromium
+  then reports other links): keep it off the window while the hover checks run.
 - `EditorEmptyTextProvider`/`EditorEmptyTextSink` (`impl` package) are `@ApiStatus.Internal` with no stable
   replacement; don't reintroduce an empty-editor-placeholder hint through them, `api-check.sh` will flag it.
 - Not verified yet: building against 2026.2.3 in the release workflow (the Linux tarball's JCEF folder is matched
@@ -178,6 +181,15 @@ This plugin makes each site a (virtual) file instead, so it is a real editor tab
   and JCEF gives it back on a click only on Windows; on macOS / Linux only a Swing focus change does, and Swing's focus
   usually stays on the page, so a text field clicked after a navigation showed no caret. A mouse listener on the
   OSR component calls `CefBrowser.setFocus(true)` on press, and `onLoadEnd` does when the page has Swing's focus.
+- Link preview: `onStatusMessage` (forwarded in out-of-process mode too: the hovered link's URL, empty when none)
+  → `StatusBubble`, a lightweight component over the page's bottom corner in `Viewport` (child 0 = painted last;
+  `isOptimizedDrawingEnabled` false since the children overlap). No mouse listeners, so the mouse goes through it
+  to the page. Moves to the bottom-right while the mouse (OSR component's motion listener) is near the bottom-left
+  one, at most a third of the page wide (`core/StatusText.elide`: start + end kept), the whole page wide after
+  1.6 s on one link; hidden 150 ms after "no link" (no flicker between links), on mouse exit, on a main-frame load
+  start and when the tab is hidden. `StatusText.display` decodes escaped non-ASCII UTF-8 (not ASCII escapes, nor
+  invisible / format characters). A windowed (non-OSR) browser would cover it: there the URL goes to the IDE's
+  status bar.
 - Toolbar alignment: the address field sets the toolbar's height; the toolbars and the label row (console badge,
   HTTP status, scheme / width / zoom labels) sit in `centeredVertically` (`GridBagLayout`) panels, else a
   `BorderLayout` side / `FlowLayout` row puts them at the top.
@@ -229,6 +241,7 @@ tools/sandbox/e2e.sh     # macOS: sandboxed PhpStorm (own config under /tmp/ebde
   `/slow/<ms>`, `/stall/<ms>` (an image that takes that long), `/status/<code>`, `/drop` (no answer), `/pdf` (a
   PDF without `.pdf` in the URL), `/download/<ms>` (a 1 MB attachment that takes that long; `form.html` links it)); `demo.sh` writes small test PDFs (`project/doc.pdf`, `site/doc.pdf`); `cmd.sh <command>` talks to the helper plugin
   (`helper/Commands.java`: `open`, `tabs`, `state`, `js`, `click x y`, `rclick x y` (Chromium's context menu),
+  `move x y | out` (hover; `state` prints `linkpreview`),
   `buttons` (the tab's visible toolbar buttons), `layout default | item=place …` (set the toolbar layout),
   `filetype <path>` (file type + editor providers of a file), `refresh <path>` (VFS refresh, as on window
   activation), `openpdf on|off` (the PDF setting), `pagekey <keystroke>` (a key straight to Chromium's component),

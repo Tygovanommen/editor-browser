@@ -39,6 +39,7 @@ public final class CoreTests {
     test("LoadErrors: which errors show, waiting for a server, sentences", CoreTests::loadErrors);
     test("LoadErrors: HTTP statuses, site, host and port", CoreTests::loadErrorsParts);
     test("DownloadEvents: DevTools download events, sizes, status lines", CoreTests::downloadEvents);
+    test("StatusText: the hovered link's text, cut to fit", CoreTests::statusText);
 
     System.out.println();
     System.out.println(passed + " passed, " + failed.size() + " failed");
@@ -529,6 +530,39 @@ public final class CoreTests {
     eq(1.0, DownloadEvents.fraction(120, 100));
     eq(-1.0, DownloadEvents.fraction(25, 0));
     eq("1023 KB", DownloadEvents.size(1023L * 1024));
+  }
+
+  static void statusText() {
+    eq(null, StatusText.display(null));
+    eq(null, StatusText.display("  "));
+    eq("https://example.com/a", StatusText.display(" https://example.com/a "));
+    eq("https://example.com/café?q=ü", StatusText.display("https://example.com/caf%C3%A9?q=%c3%bc"));
+    eq("https://example.com/a%20b%2Fc", StatusText.display("https://example.com/a%20b%2Fc"));
+    eq("https://example.com/%C3", StatusText.display("https://example.com/%C3")); // not valid UTF-8
+    eq("https://example.com/%E2%80%AE", StatusText.display("https://example.com/%E2%80%AE")); // RTL override
+    eq("https://example.com/%C2%A0", StatusText.display("https://example.com/%C2%A0")); // no-break space
+    eq("100%", StatusText.display("100%"));
+    eq("mailto:a@b.nl", StatusText.display("mailto:a@b.nl"));
+    // width = character count
+    String url = "https://example.com/a/very/long/path/file.html";
+    eq(url, StatusText.elide(url, 100, String::length));
+    String cut = StatusText.elide(url, 20, String::length);
+    eq(20, cut.length());
+    yes(cut.startsWith("https://exam"));
+    yes(cut.endsWith("e.html"));
+    yes(cut.contains("…"));
+    eq("…", StatusText.elide(url, 0, String::length));
+    eq("", StatusText.elide("", 10, String::length));
+    // a surrogate pair isn't split
+    String emoji = "ab\uD83D\uDE00cdefgh";
+    for (int w = 1; w < emoji.length(); w++) {
+      String e = StatusText.elide(emoji, w, String::length);
+      for (int i = 0; i < e.length(); i++) {
+        char ch = e.charAt(i);
+        if (Character.isHighSurrogate(ch)) yes(i + 1 < e.length() && Character.isLowSurrogate(e.charAt(i + 1)));
+        if (Character.isLowSurrogate(ch)) yes(i > 0 && Character.isHighSurrogate(e.charAt(i - 1)));
+      }
+    }
   }
 
   private static void test(String name, Runnable body) {

@@ -509,6 +509,33 @@ off=$(echo "$out" | awk -v m="$mid" '{ d = $NF - m; if (d > 1 || d < -1) print }
   && pass "toolbar icons and the console badge sit on the address bar's centre line" \
   || fail "toolbar icons on the address bar's centre line" "$(echo "$out" | tr '\n' ' ')"
 
+section "10i Link preview (hovered link's URL in the bottom-left corner)"
+c open "$SITE/links.html" >/dev/null
+until_has 15 "* browser 'EB Links'" c tabs
+sleep 1
+# hover <element id>: the mouse to the element's centre (centre() changes the title: set it back)
+hover() { local x y; read -r x y < <(centre "$1"); c js "document.title='EB Links'" >/dev/null; c move "$x" "$y" >/dev/null; }
+hover short
+contains "hovering a link shows its URL over the page's bottom-left corner" "linkpreview $SITE/second.html at left bottom" c state
+hover none
+contains "… and hides off the link" "linkpreview (hidden)" c state
+hover cafe
+contains "a non-ASCII path is shown as letters" "linkpreview $SITE/café.html at left" c state
+c move out >/dev/null
+contains "… and hides when the mouse leaves the page" "linkpreview (hidden)" c state
+hover corner
+contains "over a link in the bottom-left corner the preview moves to the right" "linkpreview $SITE/third.html at right bottom" c state
+hover long
+until_has 10 "linkpreview $SITE/second.html?q=" c state
+pw=$(c state | sed -n 's/^page \([0-9]*\) of.*/\1/p')
+w1=$(c state | sed -n 's/^linkpreview .* width \([0-9]*\)$/\1/p')
+[[ -n "$w1" && -n "$pw" && "$w1" -lt "$pw" ]] && pass "a long URL is cut to fit ($w1 of $pw px)" || fail "a long URL is cut to fit" "$w1 of $pw"
+sleep 2.5
+w2=$(c state | sed -n 's/^linkpreview .* width \([0-9]*\)$/\1/p')
+[[ -n "$w2" && "$w2" = "$pw" ]] && pass "… and widens to the page after a moment on the link" || fail "… widens to the page" "$w2 of $pw"
+c move out >/dev/null
+until_has 5 "linkpreview (hidden)" c state
+
 section "11 Restart"
 before=$(c tabs | grep -c "browser '")
 c layout find=toolbar >/dev/null

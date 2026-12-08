@@ -131,6 +131,20 @@ public final class Commands {
           out.append("page ").append(browser.getComponent().getWidth()).append(" of ").append(viewport.getWidth())
               .append(" at x ").append(browser.getComponent().getX()).append('\n');
         }
+        // the link preview over the page's bottom corner: its text and side, else (hidden)
+        Component bubble = field(ed, "statusBubble", Component.class);
+        java.lang.reflect.Method bubbleText = bubble.getClass().getDeclaredMethod("text");
+        bubbleText.setAccessible(true);
+        Object linkText = bubbleText.invoke(bubble);
+        out.append("linkpreview ");
+        if (linkText == null || browser == null) out.append("(hidden)");
+        else {
+          Component pg = browser.getComponent();
+          out.append(linkText).append(bubble.getX() == pg.getX() ? " at left" : " at right")
+              .append(bubble.getY() + bubble.getHeight() == pg.getY() + pg.getHeight() ? " bottom" : " not-bottom")
+              .append(" width ").append(bubble.getWidth());
+        }
+        out.append('\n');
         out.append("cef ").append(browser == null ? "none" : browser.getCefBrowser().getURL()).append('\n');
         out.append("cefZoomLevel ").append(browser == null ? "-" : browser.getCefBrowser().getZoomLevel()).append('\n');
         out.append("loading ").append(field(ed, "loading", Boolean.class)).append('\n');
@@ -194,6 +208,21 @@ public final class Commands {
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, t + 50, 0, x, y, 1, false, MouseEvent.BUTTON1));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_CLICKED, t + 50, 0, x, y, 1, false, MouseEvent.BUTTON1));
         out.append("clicked ").append(describe(c)).append(' ').append(c.getBounds());
+      }
+      // move <x> <y>: the mouse moves to page coordinates of the selected browser tab (hover: the link preview);
+      // move out: the mouse leaves the page
+      case "move" -> {
+        JBCefBrowser browser = field(selectedBrowser(), "browser", JBCefBrowser.class);
+        Component c = browser.getCefBrowser().getUIComponent();
+        long t = System.currentTimeMillis();
+        if (arg.equals("out")) {
+          c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_EXITED, t, 0, -1, -1, 0, false, MouseEvent.NOBUTTON));
+        } else {
+          String[] a = arg.split(" ");
+          int x = Integer.parseInt(a[0]), y = Integer.parseInt(a[1]);
+          c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_MOVED, t, 0, x, y, 0, false, MouseEvent.NOBUTTON));
+        }
+        out.append("moved");
       }
       // rclick <x> <y>: a real right-click at page coordinates of the selected browser tab (Chromium's context menu)
       case "rclick" -> {

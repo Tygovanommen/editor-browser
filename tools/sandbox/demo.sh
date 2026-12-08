@@ -130,6 +130,18 @@ cat > "$ROOT/site/form.html" <<'EOF'
 <p><a id="slow" href="/download/6000">Slow download</a></p>
 </body></html>
 EOF
+# the link preview (the hovered link's URL over the page's bottom corner): a long URL, a non-ASCII path, a link in
+# the bottom-left corner (where the preview shows: it moves to the right)
+cat > "$ROOT/site/links.html" <<EOF
+<!doctype html>
+<html><head><meta charset="utf-8"><title>EB Links</title></head><body style="margin:0"><h1>Links</h1>
+<p><a id="short" href="/second.html">Second</a></p>
+<p><a id="long" href="/second.html?q=$(printf 'abcdefghij%.0s' $(seq 1 60))&end=last">Long</a></p>
+<p><a id="cafe" href="/caf%C3%A9.html">Café</a></p>
+<p id="none">no link here</p>
+<a id="corner" href="/third.html" style="position:fixed;left:0;bottom:0;padding:10px">Corner</a>
+</body></html>
+EOF
 # share preview: Open Graph / Twitter tags; the image is the 1x1 favicon (so the popover says it is too small)
 cat > "$ROOT/site/share.html" <<EOF
 <!doctype html>
